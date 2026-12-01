@@ -1,0 +1,41 @@
+[package]
+name = "serde-ryml"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+authors = ["Caleb Smith <calebdixonsmith@gmail.com>"]
+description = "Serde support for YAML using the safe, no_std-capable ryml engine"
+license = "MIT"
+repository = "https://github.com/NiceneNerd/serde-ryml"
+documentation = "https://docs.rs/serde-ryml"
+keywords = ["yaml", "serde", "serialization", "no-std", "ryml"]
+categories = ["encoding", "parser-implementations", "no-std"]
+readme = "README.md"
+autobenches = false
+exclude = ["/oracles", "/fuzz", "/benches", "/fixtures"]
+
+[features]
+default = ["std"]
+alloc = ["ryml/alloc", "serde/alloc"]
+std = ["alloc", "ryml/std", "serde/std"]
+
+[dependencies]
+ryml = { version = "0.4.0", default-features = false }
+serde = { version = "1.0", default-features = false }
+
+[dev-dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde_yaml = "=0.9.34"
+yaml_serde = "=0.10.7"
+
+[lints.rust]
+missing_docs = "deny"
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"

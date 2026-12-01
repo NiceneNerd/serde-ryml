@@ -1,0 +1,26 @@
+[package]
+name = "serde-ryml-fuzz"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+serde-ryml = { path = "..", default-features = false, features = ["std"] }
+serde_yaml = "=0.9.34"
+
+[[bin]]
+name = "profiles"
+path = "fuzz_targets/profiles.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "roundtrip"
+path = "fuzz_targets/roundtrip.rs"
+test = false
+doc = false

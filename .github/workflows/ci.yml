@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.rust }} / ${{ matrix.features }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        rust: [stable, 1.85.0]
+        features:
+          - ""
+          - "--no-default-features"
+          - "--no-default-features --features alloc"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.rust }}
+          components: clippy
+      - run: cargo check --locked ${{ matrix.features }}
+      - run: cargo clippy --locked ${{ matrix.features }} --all-targets -- -D warnings
+      - run: RUSTDOCFLAGS="-D warnings" cargo doc --locked ${{ matrix.features }} --no-deps
+      - run: cargo test --locked ${{ matrix.features }}
+
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --check
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo package --locked
+
+  dependency-graph:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo tree --locked --no-default-features --edges normal
+      - run: cargo tree --locked --no-default-features --features alloc --edges normal
+
+  benchmark-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo check --manifest-path benches/Cargo.toml --benches
+
+  msyt-synthetic:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo run --manifest-path oracles/msyt/Cargo.toml --release -- --synthetic-only
+
+  embedded:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          target: thumbv7em-none-eabihf
+      # Config discovery is CWD-based: build from inside the fixture so its
+      # .cargo/config.toml selects thumbv7em-none-eabihf.
+      - run: cargo build --release --locked
+        working-directory: fixtures/embedded
+
+  fuzz-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo check --manifest-path fuzz/Cargo.toml --bins

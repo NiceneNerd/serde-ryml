@@ -1,0 +1,18 @@
+[package]
+name = "serde-ryml-benches"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+[dependencies]
+criterion = "0.8"
+serde = { version = "1.0", features = ["derive"] }
+serde-ryml = { path = "..", default-features = false, features = ["std"] }
+serde-saphyr = "=2.1.1"
+yaml_serde = "=0.10.7"
+
+[[bench]]
+name = "serde"
+path = "serde.rs"
+harness = false
