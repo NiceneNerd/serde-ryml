@@ -73,6 +73,24 @@ composite sequence/mapping keys are rejected with a structured error.
 Serialization writes a fresh document: it does not preserve comments, original
 whitespace, scalar presentation, or anchor names.
 
+## Benchmarks
+
+Exploratory medians from the [benchmark suite](benches/results/2026-12-01-E5-1620v3.md) on an
+Intel Xeon E5-1620 v3. Each cell is relative time / throughput. Relative time is the
+geometric-mean time against the fastest implementation in that category (`1.00×` is fastest,
+lower is better). Throughput is geometric-mean input MiB/s for reads and encoded-output MiB/s for
+writes. Writes cover the neutral workloads; application reads include MSYT and roead BYML/AAMP
+fixtures. The Core profile does not apply to the MSYT cases.
+
+| Implementation | Typed | Dynamic | Text/stream | Application | Writes |
+|---|---:|---:|---:|---:|---:|
+| `serde-ryml/core` | 1.40× / 27.0 MiB/s | 1.09× / 43.3 MiB/s | 1.12× / 55.0 MiB/s | — | 1.47× / 58.6 MiB/s |
+| `serde-ryml/serde-yaml` | **1.00× / 37.9 MiB/s** | **1.00× / 47.0 MiB/s** | **1.00× / 61.3 MiB/s** | **1.01× / 43.5 MiB/s** | 1.50× / 57.4 MiB/s |
+| `serde_norway` | 2.43× / 15.6 MiB/s | 2.43× / 19.4 MiB/s | 3.09× / 19.9 MiB/s | 2.34× / 18.8 MiB/s | 3.23× / 25.5 MiB/s |
+| `serde_saphyr` | 5.49× / 6.9 MiB/s | 5.61× / 8.4 MiB/s | 4.79× / 12.8 MiB/s | 4.53× / 9.7 MiB/s | **1.00× / 84.3 MiB/s** |
+| `yaml_serde` | 2.37× / 16.0 MiB/s | 2.50× / 18.8 MiB/s | 3.13× / 19.6 MiB/s | 2.32× / 19.0 MiB/s | 2.58× / 31.9 MiB/s |
+| `serde_yaml_ng` | 2.62× / 14.4 MiB/s | 2.72× / 17.3 MiB/s | 3.34× / 18.4 MiB/s | 2.35× / 18.7 MiB/s | 2.56× / 32.1 MiB/s |
+
 ## Licence and attribution
 
 MIT. The underlying `ryml` engine is a native Rust port of rapidyaml; the

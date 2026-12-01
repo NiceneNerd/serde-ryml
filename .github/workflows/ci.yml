@@ -59,7 +59,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo check --manifest-path benches/Cargo.toml --benches
+      - run: cargo check --manifest-path benches/Cargo.toml --benches --locked
+      - run: cargo test --manifest-path benches/Cargo.toml --test validate --locked
 
   msyt-synthetic:
     runs-on: ubuntu-latest

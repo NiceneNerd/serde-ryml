@@ -5,14 +5,31 @@ edition = "2024"
 rust-version = "1.89"
 publish = false
 
+[features]
+default = ["saphyr-comments"]
+# Match serde-saphyr's normal defaults. Disable this benchmark-crate feature for
+# the sensitivity run without comment capture.
+saphyr-comments = ["serde-saphyr/comments"]
+
 [dependencies]
 criterion = "0.8"
+msyt = { path = "../oracles/msyt/reference/msyt" }
 serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde_norway = "=0.9.42"
 serde-ryml = { path = "..", default-features = false, features = ["std"] }
-serde-saphyr = "=2.1.1"
+serde-saphyr = { version = "=2.1.1", default-features = false, features = [
+    "serialize",
+    "deserialize",
+] }
+serde_yaml_ng = "=0.10.0"
 yaml_serde = "=0.10.7"
 
 [[bench]]
 name = "serde"
 path = "serde.rs"
 harness = false
+
+[[test]]
+name = "validate"
+path = "validate.rs"
