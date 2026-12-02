@@ -123,9 +123,9 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "ryml"
-version = "0.4.1"
+version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4b93b80cd0963daa6d2bc8aa9bba5ad16722377f120827c3b88801601b549652"
+checksum = "568eada7efa2b7d45c0caee1fb946c3023dd0fb31c3bc626c06fb999b94d3c6c"
 
 [[package]]
 name = "ryu"
