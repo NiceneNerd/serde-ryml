@@ -438,12 +438,25 @@ pub(crate) fn string(
 }
 
 /// Whether a string must be quoted to remain a string under `profile`.
+///
+/// The syntax checks are dispatched on the first byte. Only a leading `~`,
+/// `n`/`N`, `t`/`T`/`f`/`F` or a numeric character can begin a null,
+/// boolean, integer or float spelling, so every other string skips four
+/// scans of its bytes entirely.
 pub(crate) fn string_requires_quotes(input: &str, profile: Profile) -> bool {
     let input = input.as_bytes();
-    null(input)
-        || boolean(input).is_some()
-        || integer_syntax(input, profile).is_some()
-        || float_syntax(input)
+    let Some(&first) = input.first() else {
+        // The empty string is a null in YAML.
+        return true;
+    };
+    match first {
+        b'~' | b'n' | b'N' => null(input),
+        b't' | b'T' | b'f' | b'F' => boolean(input).is_some(),
+        b'0'..=b'9' | b'+' | b'-' | b'.' => {
+            integer_syntax(input, profile).is_some() || float_syntax(input)
+        }
+        _ => false,
+    }
 }
 
 /// Whether a byte can never appear raw in a YAML scalar: C0 controls other
@@ -468,12 +481,20 @@ pub(crate) fn needs_dquote_escape(s: &str) -> bool {
 /// Whether a single-line string can be emitted as a plain scalar in block
 /// context and re-parsed as the same string by any YAML 1.2 parser.
 pub(crate) fn plain_safe(s: &str) -> bool {
-    const INDICATORS: &[u8] = b"-?:,[]{}#&*!|>'\"%@`";
+    const INDICATORS: &[u8] = b",[]{}#&*!|>'\"%@`";
+    // `-`, `?` and `:` are indicators only when followed by whitespace, or
+    // when the scalar is exactly that one character.
+    const CONDITIONAL: &[u8] = b"-?:";
     let bytes = s.as_bytes();
     let Some(&first) = bytes.first() else {
         return false;
     };
     if INDICATORS.contains(&first) || matches!(first, b' ' | b'\t') {
+        return false;
+    }
+    if CONDITIONAL.contains(&first)
+        && (bytes.len() == 1 || matches!(bytes.get(1), Some(b' ' | b'\t')))
+    {
         return false;
     }
     // `...` and `---` at the start of a line are document markers; ryml's
@@ -702,6 +723,47 @@ mod tests {
                         Ok(ScalarValue::Str(_))
                     )
                 );
+            }
+        }
+    }
+
+    /// The first-byte dispatch must agree with checking every syntax.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn first_byte_dispatch_matches_full_scan() {
+        fn full_scan(input: &[u8], profile: Profile) -> bool {
+            null(input)
+                || boolean(input).is_some()
+                || integer_syntax(input, profile).is_some()
+                || float_syntax(input)
+        }
+
+        // Every byte that can begin a null, boolean, integer or float, plus
+        // a few that cannot.
+        const WIDE: &[u8] = b"~nNtTfF0123456789+-.eExXoObBiInA_ ";
+        // The same set without the rarer radix and float spellings, so the
+        // exhaustive sweep can reach one more byte of length.
+        const NARROW: &[u8] = b"~nNtTfF0123456789+-.eE";
+
+        for profile in [Profile::Core, Profile::SerdeYaml] {
+            for (alphabet, max_len) in [(WIDE, 3usize), (NARROW, 4usize)] {
+                for len in 0..=max_len {
+                    let total = alphabet.len().pow(len as u32);
+                    for index in 0..total {
+                        let mut code = index;
+                        let mut bytes = alloc::vec![0u8; len];
+                        for slot in bytes.iter_mut().rev() {
+                            *slot = alphabet[code % alphabet.len()];
+                            code /= alphabet.len();
+                        }
+                        let text = core::str::from_utf8(&bytes).unwrap();
+                        assert_eq!(
+                            string_requires_quotes(text, profile),
+                            full_scan(&bytes, profile),
+                            "mismatch for {text:?} under {profile:?}"
+                        );
+                    }
+                }
             }
         }
     }

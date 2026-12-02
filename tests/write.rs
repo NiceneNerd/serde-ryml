@@ -509,6 +509,98 @@ fn plain_unsafe_strings_are_quoted_as_keys_and_values() {
 }
 
 #[test]
+fn plain_scalars_use_the_same_presentation_as_serde_yaml() {
+    // Scalars that YAML allows to be plain must not be quoted, including the
+    // ones whose first byte is only an indicator when followed by whitespace.
+    let cases = [
+        "a#", "-foo", "?foo", ":foo", "a,b", "a[b", "a]b", "a{b", "a}b", "normal", "a b", "-",
+        "- x", "? x", ": x", "---", "...", "---foo", "x:y", "x: y",
+    ];
+    for case in cases {
+        let encoded = to_string(case).unwrap();
+        let old = serde_yaml::to_string(case).unwrap();
+        assert_eq!(encoded, old, "presentation mismatch for {case:?}");
+        assert_eq!(from_str::<String>(&encoded).unwrap(), case);
+
+        // The same presentation must be used for keys and sequence items.
+        let map = BTreeMap::from([(case.to_string(), case.to_string())]);
+        let encoded = to_string(&map).unwrap();
+        let old = serde_yaml::to_string(&map).unwrap();
+        assert_eq!(encoded, old, "key presentation mismatch for {case:?}");
+        assert_eq!(from_str::<BTreeMap<String, String>>(&encoded).unwrap(), map);
+
+        let sequence = vec![case.to_string()];
+        let encoded = to_string(&sequence).unwrap();
+        let old = serde_yaml::to_string(&sequence).unwrap();
+        assert_eq!(encoded, old, "item presentation mismatch for {case:?}");
+        assert_eq!(from_str::<Vec<String>>(&encoded).unwrap(), sequence);
+
+        // The Unicode fallback path must agree with the ASCII fast path.
+        let wide = format!("{case}é");
+        let encoded = to_string(&wide).unwrap();
+        let old = serde_yaml::to_string(&wide).unwrap();
+        assert_eq!(encoded, old, "wide presentation mismatch for {wide:?}");
+        assert_eq!(from_str::<String>(&encoded).unwrap(), wide);
+    }
+}
+
+#[test]
+fn generated_plain_scalars_round_trip_through_both_parsers() {
+    // Scalars made only of YAML-significant bytes exercise every branch of
+    // the plain-scalar planner. Whatever style is chosen, both ryml and
+    // serde_yaml must read back exactly what was written.
+    const ALPHABET: &[u8] = b"ab-?:#,.[]{} '\"\\\t";
+    for len in 1..=3usize {
+        let total = ALPHABET.len().pow(len as u32);
+        for index in 0..total {
+            let mut code = index;
+            let mut bytes = Vec::with_capacity(len);
+            for _ in 0..len {
+                bytes.push(ALPHABET[code % ALPHABET.len()]);
+                code /= ALPHABET.len();
+            }
+            let Ok(text) = std::str::from_utf8(&bytes) else {
+                continue;
+            };
+            let value = text.to_string();
+            let map = BTreeMap::from([("k".to_string(), value.clone())]);
+            let encoded = to_string(&map).unwrap();
+            assert_eq!(
+                from_str::<BTreeMap<String, String>>(&encoded).unwrap(),
+                map,
+                "ryml read back something else for {value:?}: {encoded:?}"
+            );
+            assert_eq!(
+                serde_yaml::from_str::<BTreeMap<String, String>>(&encoded).unwrap(),
+                map,
+                "serde_yaml read back something else for {value:?}: {encoded:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn flow_unsafe_scalars_survive_flow_style_emission() {
+    // A scalar that claims an explicit plain style is emitted verbatim, and a
+    // plain scalar inside a flow collection cannot contain `,[]{}`. Such
+    // scalars must leave the style choice to the emitter.
+    let cases = ["a,b", "a[b", "a]b", "a{b", "a}b", "key,with,commas"];
+    for case in cases {
+        let mut tree = to_tree(&BTreeMap::from([(case, case)])).unwrap();
+        let root = tree.root();
+        tree.set_container_style(root, ryml::NodeType::FLOW_SL);
+        let encoded = ryml::emit_yaml_vec(&tree, root, ryml::EmitOptions::default()).unwrap();
+        let text = String::from_utf8(encoded).unwrap();
+        let reparsed: BTreeMap<String, String> = serde_yaml::from_str(&text).unwrap();
+        assert_eq!(
+            reparsed.get(case),
+            Some(&case.to_string()),
+            "flow emission lost {case:?}: {text:?}"
+        );
+    }
+}
+
+#[test]
 fn multiline_keys_remain_a_structured_error() {
     let mut map = BTreeMap::new();
     map.insert("a\nb".to_string(), 1);

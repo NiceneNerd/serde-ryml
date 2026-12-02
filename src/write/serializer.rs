@@ -187,19 +187,44 @@ fn valid_tag_suffix(text: &str) -> bool {
             .any(|c| c.is_control() || matches!(c, ' ' | '\t' | '\n' | ',' | '[' | ']' | '{' | '}'))
 }
 
+/// Bytes that can never start a plain scalar.
+const PLAIN_FIRST_FORBIDDEN: &[u8] = b",[]{}#&*!|>'\"%@`";
+
+/// Bytes that start a plain scalar unless they are followed by whitespace.
+///
+/// YAML treats `-`, `?` and `:` as indicators only in that case, so `-foo`
+/// is a plain scalar while `- foo` is not.
+const PLAIN_FIRST_CONDITIONAL: &[u8] = b"-?:";
+
+/// Bytes that a plain scalar cannot contain inside a flow collection.
+const FLOW_UNSAFE: &[u8] = b",[]{}";
+
 /// Classify the common single-line ASCII case with one byte scan. Anything
 /// unusual falls back to the full Unicode-aware checks below.
 #[inline]
 fn plan_ascii_text(value: &str, side: Side, profile: Profile) -> Option<ScalarStyle> {
-    const INDICATORS: &[u8] = b"-?:,[]{}#&*!|>'\"%@`";
-
     let bytes = value.as_bytes();
-    let mut plain_safe = bytes
-        .first()
-        .is_some_and(|first| !INDICATORS.contains(first) && *first != b' ')
+
+    // The first byte decides whether a plain scalar is allowed at all.
+    let plain_first = match bytes.first() {
+        None => false,
+        Some(&first) if PLAIN_FIRST_FORBIDDEN.contains(&first) || first == b' ' => false,
+        Some(&first) if PLAIN_FIRST_CONDITIONAL.contains(&first) => {
+            // An indicator only counts when it stands alone or is followed by
+            // whitespace; otherwise it is ordinary scalar content.
+            !(bytes.len() == 1 || matches!(bytes.get(1), Some(b' ' | b'\t')))
+        }
+        Some(_) => true,
+    };
+
+    let mut plain_safe = plain_first
         && !bytes.starts_with(b"...")
         && !bytes.starts_with(b"---")
         && !matches!(bytes.last(), Some(b' ' | b'\t'));
+
+    // A plain scalar inside a flow collection cannot contain these bytes, so
+    // such scalars must leave the style choice to the emitter.
+    let mut flow_safe = true;
 
     for (index, &byte) in bytes.iter().enumerate() {
         if !byte.is_ascii() || matches!(byte, b'\n' | b'\t') || schema::is_forbidden_control(byte) {
@@ -211,6 +236,9 @@ fn plan_ascii_text(value: &str, side: Side, profile: Profile) -> Option<ScalarSt
         if byte == b'#' && index > 0 && bytes[index - 1] == b' ' {
             plain_safe = false;
         }
+        if FLOW_UNSAFE.contains(&byte) {
+            flow_safe = false;
+        }
     }
 
     if side == Side::Key && value == "<<" {
@@ -218,7 +246,14 @@ fn plan_ascii_text(value: &str, side: Side, profile: Profile) -> Option<ScalarSt
     }
     Some(
         if plain_safe && !schema::string_requires_quotes(value, profile) {
-            ScalarStyle::Auto
+            // Claim the plain style so the emitter does not scan the scalar a
+            // second time. Flow-unsafe scalars keep the emitter's own choice
+            // so that a tree emitted in flow style stays valid.
+            if flow_safe {
+                ScalarStyle::Plain
+            } else {
+                ScalarStyle::Auto
+            }
         } else {
             ScalarStyle::SingleQuoted
         },
