@@ -10,7 +10,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_ryml::{
     EnumOutput, ErrorKind, Profile, ReadOptions, Scratch, WriteOptions, from_slice, from_str,
     from_str_with, to_fixed_json, to_fixed_yaml, to_string, to_string_stream, to_string_with,
-    to_vec_stream,
+    to_tree, to_tree_at, to_vec_stream,
 };
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
@@ -153,6 +153,22 @@ fn structures_preserve_order_and_round_trip() {
     let encoded = to_string(&map).unwrap();
     assert_eq!(encoded, "a: 1\nb: 2\n");
     assert_eq!(from_str::<BTreeMap<String, i32>>(&encoded).unwrap(), map);
+}
+
+#[test]
+fn existing_tree_nodes_keep_replacement_semantics() {
+    let mut tree = to_tree(&"010").unwrap();
+    let root = tree.root();
+    to_tree_at(&mut tree, root, &"hello", WriteOptions::default()).unwrap();
+    let encoded = ryml::emit_yaml_vec(&tree, root, ryml::EmitOptions::default()).unwrap();
+    assert_eq!(encoded, b"hello\n");
+
+    let mut tree = to_tree(&BTreeMap::from([("key", "010")])).unwrap();
+    let root = tree.root();
+    let child = tree.find_child(root, b"key").unwrap();
+    to_tree_at(&mut tree, child, &"world", WriteOptions::default()).unwrap();
+    let encoded = ryml::emit_yaml_vec(&tree, root, ryml::EmitOptions::default()).unwrap();
+    assert_eq!(encoded, b"key: world\n");
 }
 
 #[test]

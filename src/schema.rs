@@ -439,10 +439,11 @@ pub(crate) fn string(
 
 /// Whether a string must be quoted to remain a string under `profile`.
 pub(crate) fn string_requires_quotes(input: &str, profile: Profile) -> bool {
-    !matches!(
-        resolve(input.as_bytes(), profile, false, None),
-        Ok(ScalarValue::Str(_))
-    )
+    let input = input.as_bytes();
+    null(input)
+        || boolean(input).is_some()
+        || integer_syntax(input, profile).is_some()
+        || float_syntax(input)
 }
 
 /// Whether a byte can never appear raw in a YAML scalar: C0 controls other
@@ -680,15 +681,28 @@ mod tests {
 
     #[test]
     fn quoting_preserves_string_type() {
-        for text in ["true", "null", "0b10", "010", "1e3", ".nan", "hello"] {
-            let legacy = string_requires_quotes(text, Profile::SerdeYaml);
-            assert_eq!(
-                legacy,
-                !matches!(
-                    resolve(text.as_bytes(), Profile::SerdeYaml, false, None),
-                    Ok(ScalarValue::Str(_))
-                )
-            );
+        for profile in [Profile::Core, Profile::SerdeYaml] {
+            for text in [
+                "",
+                "true",
+                "null",
+                "0b10",
+                "010",
+                "1e3",
+                "1e9999",
+                "340282366920938463463374607431768211456",
+                ".nan",
+                "hello",
+                "a: b",
+            ] {
+                assert_eq!(
+                    string_requires_quotes(text, profile),
+                    !matches!(
+                        resolve(text.as_bytes(), profile, false, None),
+                        Ok(ScalarValue::Str(_))
+                    )
+                );
+            }
         }
     }
 }

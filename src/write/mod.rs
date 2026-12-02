@@ -24,6 +24,38 @@ use alloc::{string::String, vec::Vec};
 #[cfg(feature = "alloc")]
 use ryml::Tree;
 
+/// A growable output sink that avoids the emitter's sizing pass.
+#[cfg(feature = "alloc")]
+struct VecWriter(Vec<u8>);
+
+#[cfg(feature = "alloc")]
+impl VecWriter {
+    fn reserve(&mut self, additional: usize) -> Result<(), ryml::EmitError> {
+        self.0.try_reserve(additional).map_err(|_| {
+            ryml::EmitError::Capacity(CapacityError {
+                resource: ryml::Resource::Output,
+                required: Some(self.0.len().saturating_add(additional)),
+            })
+        })
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl ryml::Writer for VecWriter {
+    fn append(&mut self, bytes: &[u8]) -> Result<(), ryml::EmitError> {
+        self.reserve(bytes.len())?;
+        self.0.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    fn repeat(&mut self, byte: u8, count: usize) -> Result<(), ryml::EmitError> {
+        self.reserve(count)?;
+        let new_len = self.0.len() + count;
+        self.0.resize(new_len, byte);
+        Ok(())
+    }
+}
+
 /// The tree mutations shared by owning and fixed trees.
 ///
 /// Scalar setters copy into the tree arena. Consequently every tree produced
@@ -41,8 +73,8 @@ pub(crate) trait TreeBuild {
     fn key_style(&self, id: NodeId) -> NodeType;
     /// Set a mapping key.
     fn set_key(&mut self, id: NodeId, key: &[u8]) -> Result<(), CapacityError>;
-    /// Set a scalar value.
-    fn set_val(&mut self, id: NodeId, value: &[u8]) -> Result<(), CapacityError>;
+    /// Set a scalar value, using the direct path for a fresh node.
+    fn set_val(&mut self, id: NodeId, value: &[u8], fresh: bool) -> Result<(), CapacityError>;
     /// Set a key tag.
     fn set_key_tag(&mut self, id: NodeId, tag: &[u8]) -> Result<(), CapacityError>;
     /// Set a value tag.
@@ -85,7 +117,10 @@ impl TreeBuild for Tree {
         Tree::set_key(self, id, key)
     }
 
-    fn set_val(&mut self, id: NodeId, value: &[u8]) -> Result<(), CapacityError> {
+    fn set_val(&mut self, id: NodeId, value: &[u8], fresh: bool) -> Result<(), CapacityError> {
+        if fresh {
+            return Tree::set_val(self, id, value);
+        }
         let key_style = self.key_style(id);
         Tree::change_type(self, id, NodeType::VAL);
         Tree::set_val(self, id, value)?;
@@ -151,7 +186,10 @@ impl TreeBuild for FixedTree<'_> {
         FixedTree::set_key(self, id, key)
     }
 
-    fn set_val(&mut self, id: NodeId, value: &[u8]) -> Result<(), CapacityError> {
+    fn set_val(&mut self, id: NodeId, value: &[u8], fresh: bool) -> Result<(), CapacityError> {
+        if fresh {
+            return FixedTree::set_val(self, id, value);
+        }
         let key_style = self.key_style(id);
         FixedTree::change_type(self, id, NodeType::VAL);
         FixedTree::set_val(self, id, value)?;
@@ -298,7 +336,12 @@ where
     T: ?Sized + Serialize,
 {
     let tree = to_tree_with(value, options)?;
-    ryml::emit_yaml_vec(&tree, tree.root(), emit_options(options)).map_err(Error::from)
+    let mut writer = VecWriter(Vec::new());
+    // Retained scalar bytes are a useful initial estimate for output size.
+    writer.reserve(tree.arena_len()).map_err(Error::from)?;
+    ryml::emit_yaml_to(&tree, tree.root(), emit_options(options), &mut writer)
+        .map_err(Error::from)?;
+    Ok(writer.0)
 }
 
 /// Serialize a value as a YAML string with default options.

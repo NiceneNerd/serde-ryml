@@ -28,21 +28,23 @@ struct Credo {
     lines: Vec<String>,
 }
 
-// Read a YAML document into any Serde type
-let yaml = "name: Apostolicus\nlines:\n  - in Deum, Patrem omnipotentem\n  - et in Iesum Christum\n";
-let credo: Credo = serde_ryml::from_str(yaml)?;
-assert_eq!(credo.name, "Apostolicus");
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Read a YAML document into any Serde type
+    let yaml = "name: Apostolicus\nlines:\n  - in Deum, Patrem omnipotentem\n  - et in Iesum Christum\n";
+    let credo: Credo = serde_ryml::from_str(yaml)?;
+    assert_eq!(credo.name, "Apostolicus");
 
-// Write any Serde type back to YAML
-let out = serde_ryml::to_string(&credo)?;
-assert!(out.contains("Apostolicus"));
+    // Write any Serde type back to YAML
+    let out = serde_ryml::to_string(&credo)?;
+    assert!(out.contains("Apostolicus"));
 
-// Multi-document streams work too
-let docs: Vec<Credo> = serde_ryml::from_str_stream(
-    "---\nname: Apostolicus\nlines: []\n---\nname: Nicene\nlines: []\n",
-)?;
-assert_eq!(docs.len(), 2);
-# Ok::<(), Box<dyn std::error::Error>>(())
+    // Multi-document streams work too
+    let docs: Vec<Credo> = serde_ryml::from_str_stream(
+        "---\nname: Apostolicus\nlines: []\n---\nname: Nicene\nlines: []\n",
+    )?;
+    assert_eq!(docs.len(), 2);
+    Ok(())
+}
 ```
 
 ## Profiles

@@ -187,7 +187,48 @@ fn valid_tag_suffix(text: &str) -> bool {
             .any(|c| c.is_control() || matches!(c, ' ' | '\t' | '\n' | ',' | '[' | ']' | '{' | '}'))
 }
 
+/// Classify the common single-line ASCII case with one byte scan. Anything
+/// unusual falls back to the full Unicode-aware checks below.
+#[inline]
+fn plan_ascii_text(value: &str, side: Side, profile: Profile) -> Option<ScalarStyle> {
+    const INDICATORS: &[u8] = b"-?:,[]{}#&*!|>'\"%@`";
+
+    let bytes = value.as_bytes();
+    let mut plain_safe = bytes
+        .first()
+        .is_some_and(|first| !INDICATORS.contains(first) && *first != b' ')
+        && !bytes.starts_with(b"...")
+        && !bytes.starts_with(b"---")
+        && !matches!(bytes.last(), Some(b' ' | b'\t'));
+
+    for (index, &byte) in bytes.iter().enumerate() {
+        if !byte.is_ascii() || matches!(byte, b'\n' | b'\t') || schema::is_forbidden_control(byte) {
+            return None;
+        }
+        if byte == b':' && (index + 1 == bytes.len() || bytes[index + 1] == b' ') {
+            plain_safe = false;
+        }
+        if byte == b'#' && index > 0 && bytes[index - 1] == b' ' {
+            plain_safe = false;
+        }
+    }
+
+    if side == Side::Key && value == "<<" {
+        plain_safe = false;
+    }
+    Some(
+        if plain_safe && !schema::string_requires_quotes(value, profile) {
+            ScalarStyle::Auto
+        } else {
+            ScalarStyle::SingleQuoted
+        },
+    )
+}
+
 fn plan_text(value: &str, side: Side, profile: Profile, node: NodeId) -> Result<TextPlan, Error> {
+    if let Some(style) = plan_ascii_text(value, side, profile) {
+        return Ok(TextPlan::Pass(style));
+    }
     if schema::needs_dquote_escape(value) {
         return Ok(TextPlan::Escaped);
     }
@@ -234,14 +275,18 @@ fn write_scalar<T: TreeBuild>(
     side: Side,
     bytes: &[u8],
     style: ScalarStyle,
+    fresh: bool,
 ) -> Result<NodeId, Error> {
     match side {
         Side::Key => tree.set_key(node, bytes).map_err(Error::from)?,
-        Side::Value => tree.set_val(node, bytes).map_err(Error::from)?,
+        Side::Value => tree.set_val(node, bytes, fresh).map_err(Error::from)?,
     }
-    match side {
-        Side::Key => tree.set_key_style(node, node_style(side, style)),
-        Side::Value => tree.set_val_style(node, node_style(side, style)),
+    let style = node_style(side, style);
+    if !fresh || style != NodeType::NOTYPE {
+        match side {
+            Side::Key => tree.set_key_style(node, style),
+            Side::Value => tree.set_val_style(node, style),
+        }
     }
     Ok(node)
 }
@@ -278,6 +323,8 @@ struct NodeSerializer<'a, 'buf, T> {
     /// Set on a map-key child of a deferred single-entry map so that
     /// `collect_str` can recognize a `serde_yaml`-style tag key.
     key_tag_probe: bool,
+    /// Whether this node was freshly appended rather than replaced.
+    fresh: bool,
 }
 
 impl<'a, 'buf, T: TreeBuild> NodeSerializer<'a, 'buf, T> {
@@ -297,10 +344,11 @@ impl<'a, 'buf, T: TreeBuild> NodeSerializer<'a, 'buf, T> {
             next_enum: None,
             depth: 0,
             key_tag_probe: false,
+            fresh: false,
         }
     }
 
-    fn at(&mut self, node: NodeId, side: Side) -> NodeSerializer<'_, 'buf, T> {
+    fn at(&mut self, node: NodeId, side: Side, fresh: bool) -> NodeSerializer<'_, 'buf, T> {
         NodeSerializer {
             tree: &mut *self.tree,
             scratch: self.scratch.as_deref_mut(),
@@ -311,6 +359,7 @@ impl<'a, 'buf, T: TreeBuild> NodeSerializer<'a, 'buf, T> {
             next_enum: None,
             depth: self.depth + 1,
             key_tag_probe: false,
+            fresh,
         }
     }
 
@@ -319,16 +368,17 @@ impl<'a, 'buf, T: TreeBuild> NodeSerializer<'a, 'buf, T> {
         self.side = side;
         self.next_enum = None;
         self.key_tag_probe = false;
+        self.fresh = true;
         self
     }
 
     fn child(&mut self, side: Side) -> Result<NodeSerializer<'_, 'buf, T>, Error> {
         let node = self.tree.append_child(self.node).map_err(Error::from)?;
-        Ok(self.at(node, side))
+        Ok(self.at(node, side, true))
     }
 
     fn set_scalar(&mut self, bytes: &[u8], style: ScalarStyle) -> Result<NodeId, Error> {
-        write_scalar(self.tree, self.node, self.side, bytes, style)
+        write_scalar(self.tree, self.node, self.side, bytes, style, self.fresh)
             .map_err(|error| error.at(self.node))
     }
 
@@ -354,6 +404,7 @@ impl<'a, 'buf, T: TreeBuild> NodeSerializer<'a, 'buf, T> {
         }
         let node = self.node;
         let side = self.side;
+        let fresh = self.fresh;
         let tree = &mut *self.tree;
         let Some(scratch) = self.scratch.as_deref_mut() else {
             return Err(Error::custom(
@@ -373,7 +424,7 @@ impl<'a, 'buf, T: TreeBuild> NodeSerializer<'a, 'buf, T> {
             writer
                 .put(b"\"")
                 .map_err(|_| capacity(used_before + writer.required.max(1)).at(node))?;
-            write_scalar(tree, node, side, writer.bytes(), ScalarStyle::Plain)?;
+            write_scalar(tree, node, side, writer.bytes(), ScalarStyle::Plain, fresh)?;
             Ok((writer.len, node))
         })
     }
@@ -444,6 +495,7 @@ impl<'a, 'buf, T: TreeBuild> NodeSerializer<'a, 'buf, T> {
         };
         let node = self.node;
         let side = self.side;
+        let fresh = self.fresh;
         let probe = self.key_tag_probe;
         let profile = self.options.profile;
         let tree = &mut *self.tree;
@@ -500,7 +552,7 @@ impl<'a, 'buf, T: TreeBuild> NodeSerializer<'a, 'buf, T> {
                 if writer.write_fmt(format_args!("{value}")).is_err() {
                     return Err(capacity(used_before + writer.required.max(1)).at(node));
                 }
-                write_scalar(tree, node, side, writer.bytes(), style)?;
+                write_scalar(tree, node, side, writer.bytes(), style, fresh)?;
                 Ok((writer.len, node))
             }
             TextPlan::Escaped => {
@@ -514,7 +566,7 @@ impl<'a, 'buf, T: TreeBuild> NodeSerializer<'a, 'buf, T> {
                 writer
                     .put(b"\"")
                     .map_err(|_| capacity(used_before + writer.required.max(1)).at(node))?;
-                write_scalar(tree, node, side, writer.bytes(), ScalarStyle::Plain)?;
+                write_scalar(tree, node, side, writer.bytes(), ScalarStyle::Plain, fresh)?;
                 Ok((writer.len, node))
             }
         })
@@ -546,6 +598,7 @@ impl<'a, 'buf, T: TreeBuild> NodeSerializer<'a, 'buf, T> {
         };
         let node = self.node;
         let side = self.side;
+        let fresh = self.fresh;
         let tree = &mut *self.tree;
         let used_before = scratch.used();
         scratch.with_temporary(|buffer| {
@@ -554,7 +607,7 @@ impl<'a, 'buf, T: TreeBuild> NodeSerializer<'a, 'buf, T> {
                 return Err(capacity(used_before + required).at(node));
             }
             let encoded = binary::encode(value, &mut buffer[..required]).map_err(Error::from)?;
-            write_scalar(tree, node, side, encoded, ScalarStyle::Plain)?;
+            write_scalar(tree, node, side, encoded, ScalarStyle::Plain, fresh)?;
             write_tag(tree, node, side, b"!!binary")?;
             Ok((required, node))
         })
@@ -601,7 +654,7 @@ impl<'a, 'buf, T: TreeBuild> NodeSerializer<'a, 'buf, T> {
                 self.begin_container(true)?;
                 let payload = self.tree.append_child(self.node).map_err(Error::from)?;
                 {
-                    let mut key = self.at(payload, Side::Key);
+                    let mut key = self.at(payload, Side::Key, true);
                     key.set_string(variant)?;
                 }
                 Ok(self.into_node(payload, Side::Value))
@@ -724,9 +777,9 @@ impl<T: TreeBuild> SerializeMap for ContainerSerializer<'_, '_, T> {
             // the slot's type, which would detach its children.
             self.serializer.tree.remove_node(key);
             let slot = self.serializer.node;
-            value.serialize(self.serializer.at(slot, Side::Value))?;
+            value.serialize(self.serializer.at(slot, Side::Value, false))?;
         } else {
-            let child = self.serializer.at(node, Side::Value);
+            let child = self.serializer.at(node, Side::Value, true);
             value.serialize(child)?;
         }
         Ok(())
@@ -752,7 +805,7 @@ impl<T: TreeBuild> SerializeStruct for ContainerSerializer<'_, '_, T> {
         let mut child = self.serializer.child(Side::Key)?;
         let node = child.node;
         child.set_string(key)?;
-        let child = self.serializer.at(node, Side::Value);
+        let child = self.serializer.at(node, Side::Value, true);
         value.serialize(child)?;
         Ok(())
     }
