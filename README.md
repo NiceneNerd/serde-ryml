@@ -77,21 +77,21 @@ whitespace, scalar presentation, or anchor names.
 
 ## Benchmarks
 
-Exploratory medians from the [benchmark suite](benches/results/2026-12-02-E5-1620v3.md) on an
-Intel Xeon E5-1620 v3. Each cell is relative time / throughput. Relative time is the
-geometric-mean time against the fastest implementation in that category (`1.00×` is fastest,
-lower is better). Throughput is geometric-mean input MiB/s for reads and encoded-output MiB/s for
-writes. Writes cover the neutral workloads; application reads include MSYT and roead BYML/AAMP
-fixtures. The Core profile does not apply to the MSYT cases.
+Exploratory medians from the [benchmark suite](benches/results/2026-12-02-E5-1620v3-ryml-0.4.2.md) on an
+Intel Xeon E5-1620 v3, measured against ryml 0.4.2. Each cell is relative time / throughput.
+Relative time is the geometric-mean time against the fastest implementation in that category
+(`1.00×` is fastest, lower is better). Throughput is geometric-mean input MiB/s for reads and
+encoded-output MiB/s for writes. Writes cover the neutral workloads; application reads include
+MSYT and roead BYML/AAMP fixtures. The Core profile does not apply to the MSYT cases.
 
 | Implementation | Typed | Dynamic | Text/stream | Application | Writes |
 |---|---:|---:|---:|---:|---:|
-| `serde-ryml/core` | 1.11× / 37.6 MiB/s | 1.09× / 45.4 MiB/s | 1.09× / 58.8 MiB/s | — | **1.02× / 96.1 MiB/s** |
-| `serde-ryml/serde-yaml` | **1.00× / 41.6 MiB/s** | **1.00× / 49.6 MiB/s** | **1.00× / 64.4 MiB/s** | **1.00× / 48.4 MiB/s** | 1.03× / 95.5 MiB/s |
-| `serde_norway` | 2.52× / 16.5 MiB/s | 2.43× / 20.4 MiB/s | 3.28× / 19.6 MiB/s | 2.37× / 20.4 MiB/s | 2.74× / 34.3 MiB/s |
-| `serde_saphyr` | 4.97× / 8.4 MiB/s | 4.77× / 10.4 MiB/s | 4.60× / 14.0 MiB/s | 4.57× / 10.6 MiB/s | 1.07× / 89.6 MiB/s |
-| `yaml_serde` | 2.44× / 17.1 MiB/s | 2.39× / 20.8 MiB/s | 3.05× / 21.1 MiB/s | 2.39× / 20.3 MiB/s | 2.73× / 34.4 MiB/s |
-| `serde_yaml_ng` | 2.42× / 17.2 MiB/s | 2.46× / 20.2 MiB/s | 3.05× / 21.2 MiB/s | 2.40× / 20.1 MiB/s | 2.70× / 34.8 MiB/s |
+| `serde-ryml/core` | 1.07× / 38.9 MiB/s | 1.07× / 47.2 MiB/s | 1.09× / 59.2 MiB/s | — | 1.05× / 94.1 MiB/s |
+| `serde-ryml/serde-yaml` | **1.00× / 41.6 MiB/s** | **1.00× / 50.5 MiB/s** | **1.00× / 64.8 MiB/s** | **1.00× / 49.1 MiB/s** | **1.02× / 97.2 MiB/s** |
+| `serde_norway` | 2.43× / 17.1 MiB/s | 2.43× / 20.8 MiB/s | 3.04× / 21.3 MiB/s | 2.39× / 20.5 MiB/s | 2.70× / 35.0 MiB/s |
+| `serde_saphyr` | 4.96× / 8.4 MiB/s | 4.63× / 10.9 MiB/s | 4.65× / 13.9 MiB/s | 4.58× / 10.7 MiB/s | 1.07× / 90.0 MiB/s |
+| `yaml_serde` | 2.45× / 17.0 MiB/s | 2.51× / 20.1 MiB/s | 3.05× / 21.2 MiB/s | 2.43× / 20.2 MiB/s | 2.70× / 34.9 MiB/s |
+| `serde_yaml_ng` | 2.46× / 16.9 MiB/s | 2.52× / 20.1 MiB/s | 3.14× / 20.6 MiB/s | 2.41× / 20.3 MiB/s | 2.76× / 34.2 MiB/s |
 
 ## Licence and attribution
 
