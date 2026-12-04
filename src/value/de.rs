@@ -506,7 +506,7 @@ struct EnumDeserializer<'a, D> {
     value: Option<D>,
 }
 
-impl<'a, 'de, D> EnumAccess<'de> for EnumDeserializer<'a, D>
+impl<'de, D> EnumAccess<'de> for EnumDeserializer<'_, D>
 where
     D: Deserializer<'de, Error = Error> + VariantAccess<'de, Error = Error>,
 {

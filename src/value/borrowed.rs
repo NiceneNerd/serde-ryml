@@ -61,7 +61,7 @@ pub struct BorrowedMapping<'de> {
     pub(crate) entries: Vec<(BorrowedValue<'de>, BorrowedValue<'de>)>,
 }
 
-impl<'de> BorrowedTaggedValue<'de> {
+impl BorrowedTaggedValue<'_> {
     /// Convert this tagged value into an owned [`TaggedValue`], copying borrowed text.
     pub fn into_owned(self) -> TaggedValue {
         TaggedValue {
