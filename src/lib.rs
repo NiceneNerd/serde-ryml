@@ -19,6 +19,8 @@ mod options;
 mod read;
 mod schema;
 mod scratch;
+#[cfg(feature = "alloc")]
+pub mod value;
 mod write;
 
 pub mod with;
@@ -32,4 +34,9 @@ pub use options::{
 pub use read::*;
 pub use schema::ScalarError;
 pub use scratch::Scratch;
+#[cfg(feature = "alloc")]
+pub use value::{
+    BorrowedMapping, BorrowedTag, BorrowedTaggedValue, BorrowedValue, Mapping, Number, Sequence,
+    Tag, TaggedValue, Value, from_value, to_value,
+};
 pub use write::*;

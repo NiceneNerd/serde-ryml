@@ -12,7 +12,7 @@
 
 | Component | Version or commit |
 |---|---|
-| `ryml` | 0.4.0 |
+| `ryml` | 0.4.2 |
 | `serde_yaml` | 0.9.34 |
 | `yaml_serde` | 0.10.x |
 
@@ -20,6 +20,12 @@
 
 The crate is tree-backed and supports scalar mapping keys only. Composite
 sequence/mapping keys produce `Unsupported::ContainerKey`. It does not preserve
-comments, presentation details, anchor identity, or alias object identity
-through arbitrary Rust values. It has no built-in dynamic `Value`, event backend,
-async adapter, or direct-to-emitter serializer.
+comments, presentation details, anchor identity, alias object identity, or
+verbatim tag spellings through arbitrary Rust values.
+
+With `alloc`, owned `Value` and tree-borrowing `BorrowedValue` provide the
+`serde_yaml` dynamic data model, including local tags on scalars, containers,
+and scalar mapping keys. Standard YAML tags resolve into their corresponding
+values. Dynamic mappings preserve insertion order and use linear lookup.
+
+The crate has no event backend, async adapter, or direct-to-emitter serializer.

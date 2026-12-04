@@ -191,6 +191,13 @@ fn scalar_map_keys_are_quoted_and_composite_keys_are_structured_errors() {
         ErrorKind::Unsupported(serde_ryml::Unsupported::ContainerKey)
     ));
 
+    let singleton_map = BTreeMap::from([(BTreeMap::from([("key".to_string(), 1)]), 2)]);
+    let error = to_string(&singleton_map).unwrap_err();
+    assert!(matches!(
+        error.kind(),
+        ErrorKind::Unsupported(serde_ryml::Unsupported::ContainerKey)
+    ));
+
     let multiline = BTreeMap::from([("a\nb".to_string(), 1)]);
     let error = to_string(&multiline).unwrap_err();
     assert!(matches!(

@@ -65,8 +65,6 @@ pub(crate) trait TreeBuild {
     fn append_child(&mut self, parent: NodeId) -> Result<NodeId, CapacityError>;
     /// Parent of a node, if it has one.
     fn parent(&self, id: NodeId) -> Option<NodeId>;
-    /// Whether the node carries a key tag.
-    fn has_key_tag(&self, id: NodeId) -> bool;
     /// Remove a node and its subtree.
     fn remove_node(&mut self, id: NodeId);
     /// Read the mapping key's scalar style.
@@ -99,10 +97,6 @@ impl TreeBuild for Tree {
 
     fn parent(&self, id: NodeId) -> Option<NodeId> {
         Tree::node(self, id).parent()
-    }
-
-    fn has_key_tag(&self, id: NodeId) -> bool {
-        Tree::node(self, id).key().tag().is_some()
     }
 
     fn remove_node(&mut self, id: NodeId) {
@@ -168,10 +162,6 @@ impl TreeBuild for FixedTree<'_> {
 
     fn parent(&self, id: NodeId) -> Option<NodeId> {
         FixedTree::node(self, id).parent()
-    }
-
-    fn has_key_tag(&self, id: NodeId) -> bool {
-        FixedTree::node(self, id).key().tag().is_some()
     }
 
     fn remove_node(&mut self, id: NodeId) {

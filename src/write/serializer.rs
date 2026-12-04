@@ -1,5 +1,6 @@
 //! The Serde `Serializer` that writes directly into an `ryml` tree.
 
+use core::cell::Cell;
 use core::fmt::{self, Arguments, Write as _};
 
 use ryml::{CapacityError, NodeId, NodeType, Resource};
@@ -358,6 +359,10 @@ struct NodeSerializer<'a, 'buf, T> {
     /// Set on a map-key child of a deferred single-entry map so that
     /// `collect_str` can recognize a `serde_yaml`-style tag key.
     key_tag_probe: bool,
+    /// Set when that probe actually recognizes a tag.
+    tag_probe_hit: Option<&'a Cell<bool>>,
+    /// The side on which a recognized tag belongs on the parent slot.
+    parent_side: Side,
     /// Whether this node was freshly appended rather than replaced.
     fresh: bool,
 }
@@ -379,6 +384,8 @@ impl<'a, 'buf, T: TreeBuild> NodeSerializer<'a, 'buf, T> {
             next_enum: None,
             depth: 0,
             key_tag_probe: false,
+            tag_probe_hit: None,
+            parent_side: Side::Value,
             fresh: false,
         }
     }
@@ -394,6 +401,8 @@ impl<'a, 'buf, T: TreeBuild> NodeSerializer<'a, 'buf, T> {
             next_enum: None,
             depth: self.depth + 1,
             key_tag_probe: false,
+            tag_probe_hit: None,
+            parent_side: self.side,
             fresh,
         }
     }
@@ -403,6 +412,7 @@ impl<'a, 'buf, T: TreeBuild> NodeSerializer<'a, 'buf, T> {
         self.side = side;
         self.next_enum = None;
         self.key_tag_probe = false;
+        self.tag_probe_hit = None;
         self.fresh = true;
         self
     }
@@ -504,10 +514,12 @@ impl<'a, 'buf, T: TreeBuild> NodeSerializer<'a, 'buf, T> {
             return Ok(false);
         }
         if let Some(parent) = self.tree.parent(self.node) {
-            write_tag(self.tree, parent, Side::Value, text.as_bytes())
+            write_tag(self.tree, parent, self.parent_side, text.as_bytes())
                 .map_err(|error| error.at(parent))?;
         }
-        // Marker so the map serializer can recognize the tagged entry.
+        if let Some(hit) = self.tag_probe_hit {
+            hit.set(true);
+        }
         write_tag(self.tree, self.node, Side::Key, text.as_bytes())
             .map_err(|error| error.at(self.node))?;
         Ok(true)
@@ -533,6 +545,8 @@ impl<'a, 'buf, T: TreeBuild> NodeSerializer<'a, 'buf, T> {
         let fresh = self.fresh;
         let probe = self.key_tag_probe;
         let profile = self.options.profile;
+        let parent_side = self.parent_side;
+        let tag_probe_hit = self.tag_probe_hit;
         let tree = &mut *self.tree;
         let used_before = scratch.used();
         // First pass: render to inspect the text and choose a plan.
@@ -569,8 +583,11 @@ impl<'a, 'buf, T: TreeBuild> NodeSerializer<'a, 'buf, T> {
                 let text = core::str::from_utf8(writer.bytes())
                     .map_err(|_| Error::new(ErrorKind::InvalidUtf8).at(node))?;
                 if let Some(parent) = tree.parent(node) {
-                    write_tag(tree, parent, Side::Value, text.as_bytes())
+                    write_tag(tree, parent, parent_side, text.as_bytes())
                         .map_err(|error| error.at(parent))?;
+                }
+                if let Some(hit) = tag_probe_hit {
+                    hit.set(true);
                 }
                 write_tag(tree, node, Side::Key, text.as_bytes())
                     .map_err(|error| error.at(node))?;
@@ -658,8 +675,8 @@ impl<'a, 'buf, T: TreeBuild> NodeSerializer<'a, 'buf, T> {
         Ok(())
     }
 
-    fn begin_container(&mut self, map: bool) -> Result<(), Error> {
-        if self.side == Side::Key {
+    fn begin_container(&mut self, map: bool, allow_key_map: bool) -> Result<(), Error> {
+        if self.side == Side::Key && !(map && allow_key_map) {
             return Err(
                 Error::new(ErrorKind::Unsupported(Unsupported::ContainerKey)).at(self.node),
             );
@@ -686,7 +703,7 @@ impl<'a, 'buf, T: TreeBuild> NodeSerializer<'a, 'buf, T> {
         }
         match self.enum_output() {
             EnumOutput::Map => {
-                self.begin_container(true)?;
+                self.begin_container(true, false)?;
                 let payload = self.tree.append_child(self.node).map_err(Error::from)?;
                 {
                     let mut key = self.at(payload, Side::Key, true);
@@ -722,6 +739,10 @@ struct ContainerSerializer<'a, 'buf, T> {
     deferred: bool,
     /// The key node of a detected tag entry, removed when the map ends.
     tagged_key: Option<NodeId>,
+    /// Whether this map's immediate key probe recognized a tag.
+    probe_hit: Cell<bool>,
+    /// Whether a detected tag received its payload.
+    tagged_payload: bool,
 }
 
 impl<'a, 'buf, T: TreeBuild> ContainerSerializer<'a, 'buf, T> {
@@ -731,6 +752,8 @@ impl<'a, 'buf, T: TreeBuild> ContainerSerializer<'a, 'buf, T> {
             pending_key: None,
             deferred,
             tagged_key: None,
+            probe_hit: Cell::new(false),
+            tagged_payload: false,
         }
     }
 
@@ -794,8 +817,10 @@ impl<T: TreeBuild> SerializeMap for ContainerSerializer<'_, '_, T> {
         let node = child.node;
         let mut child = child;
         child.key_tag_probe = self.deferred;
+        child.tag_probe_hit = Some(&self.probe_hit);
+        self.probe_hit.set(false);
         key.serialize(child)?;
-        if self.deferred && self.serializer.tree.has_key_tag(node) {
+        if self.deferred && self.probe_hit.get() {
             self.tagged_key = Some(node);
         }
         self.pending_key = Some(node);
@@ -812,7 +837,9 @@ impl<T: TreeBuild> SerializeMap for ContainerSerializer<'_, '_, T> {
             // the slot's type, which would detach its children.
             self.serializer.tree.remove_node(key);
             let slot = self.serializer.node;
-            value.serialize(self.serializer.at(slot, Side::Value, false))?;
+            let side = self.serializer.side;
+            value.serialize(self.serializer.at(slot, side, false))?;
+            self.tagged_payload = true;
         } else {
             let child = self.serializer.at(node, Side::Value, true);
             value.serialize(child)?;
@@ -823,6 +850,12 @@ impl<T: TreeBuild> SerializeMap for ContainerSerializer<'_, '_, T> {
     fn end(self) -> Result<NodeId, Error> {
         if self.pending_key.is_some() {
             return Err(self.missing_value());
+        }
+        if self.serializer.side == Side::Key && !self.tagged_payload {
+            return Err(
+                Error::new(ErrorKind::Unsupported(Unsupported::ContainerKey))
+                    .at(self.serializer.node),
+            );
         }
         Ok(self.serializer.node)
     }
@@ -1014,7 +1047,7 @@ impl<'a, 'buf, T: TreeBuild> Serializer for NodeSerializer<'a, 'buf, T> {
 
     fn serialize_seq(self, _len: Option<usize>) -> Result<Self::SerializeSeq, Error> {
         let mut serializer = self;
-        serializer.begin_container(false)?;
+        serializer.begin_container(false, false)?;
         Ok(ContainerSerializer::new(serializer, false))
     }
 
@@ -1032,7 +1065,7 @@ impl<'a, 'buf, T: TreeBuild> Serializer for NodeSerializer<'a, 'buf, T> {
 
     fn serialize_map(self, len: Option<usize>) -> Result<Self::SerializeMap, Error> {
         let mut serializer = self;
-        serializer.begin_container(true)?;
+        serializer.begin_container(true, len == Some(1))?;
         // A one-entry map may be a serde_yaml TaggedValue in disguise: probe
         // its key for a leading `!` rendered through `collect_str`.
         let deferred = len == Some(1);
@@ -1055,7 +1088,7 @@ impl<'a, 'buf, T: TreeBuild> Serializer for NodeSerializer<'a, 'buf, T> {
         _len: usize,
     ) -> Result<Self::SerializeTupleVariant, Error> {
         let mut payload = self.variant_payload(variant)?;
-        payload.begin_container(false)?;
+        payload.begin_container(false, false)?;
         Ok(ContainerSerializer::new(payload, false))
     }
 
@@ -1067,7 +1100,7 @@ impl<'a, 'buf, T: TreeBuild> Serializer for NodeSerializer<'a, 'buf, T> {
         _len: usize,
     ) -> Result<Self::SerializeStructVariant, Error> {
         let mut payload = self.variant_payload(variant)?;
-        payload.begin_container(true)?;
+        payload.begin_container(true, false)?;
         Ok(ContainerSerializer::new(payload, false))
     }
 

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Added alloc-gated `Value` and `BorrowedValue` dynamic YAML values, including
+  `to_value`, `from_value`, ordered mappings, indexing, and conversions between
+  borrowed and owned values. Local tags round-trip on scalars, sequences,
+  mappings, and scalar mapping keys. Borrowed scalar text and tags borrow from
+  caller-owned trees through `from_tree` and `from_fixed_tree`.
+
 ### Changed
 
 - Plain scalars are now emitted unquoted whenever YAML allows them to be

@@ -59,6 +59,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 See [the compatibility contract](docs/compatibility.md) for profile semantics
 and oracle pins.
 
+## Dynamic values
+
+With `alloc`, `Value` provides the same seven variants as `serde_yaml::Value`:
+null, bool, number, string, sequence, mapping, and local-tag values. Convert to
+and from typed values with `to_value` and `from_value`:
+
+```rust
+let value = serde_ryml::to_value(vec!["one", "two"])?;
+assert_eq!(value[0], "one");
+
+let words: Vec<String> = serde_ryml::from_value(value)?;
+assert_eq!(words, ["one", "two"]);
+# Ok::<(), serde_ryml::Error>(())
+```
+
+`BorrowedValue<'de>` borrows scalar text and local tags from caller-owned trees
+through `from_tree` or `from_fixed_tree`. Containers still allocate, and
+`into_owned` converts the result to `Value`. Mappings retain insertion order;
+lookups are linear. Local tags survive on scalars, containers, and scalar
+mapping keys, while comments, styles, anchors, and verbatim tag spellings do
+not.
+
 ## Feature tiers
 
 | Cargo features | Capabilities |
