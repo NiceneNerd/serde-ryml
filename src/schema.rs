@@ -751,15 +751,17 @@ mod tests {
                     let total = alphabet.len().pow(len as u32);
                     for index in 0..total {
                         let mut code = index;
-                        let mut bytes = alloc::vec![0u8; len];
-                        for slot in bytes.iter_mut().rev() {
+                        // A stack array keeps the sweep alloc-free, so the
+                        // test compiles in the no-alloc tier. Max len is 4.
+                        let mut bytes = [0u8; 4];
+                        for slot in bytes[..len].iter_mut().rev() {
                             *slot = alphabet[code % alphabet.len()];
                             code /= alphabet.len();
                         }
-                        let text = core::str::from_utf8(&bytes).unwrap();
+                        let text = core::str::from_utf8(&bytes[..len]).unwrap();
                         assert_eq!(
                             string_requires_quotes(text, profile),
-                            full_scan(&bytes, profile),
+                            full_scan(&bytes[..len], profile),
                             "mismatch for {text:?} under {profile:?}"
                         );
                     }
